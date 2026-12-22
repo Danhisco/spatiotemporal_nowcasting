@@ -1,0 +1,49 @@
+---
+title: "Analise_de_dados"
+output: html_document
+---
+
+# Contexto
+
+## Base de dados
+
+Foram selecionadas bases SIVEP processadas
+
+```{r}
+vpaths <- c(
+    "X:/CCD/CVE/RESPIRATORIAS/01_SRAG/4_bases/bases_diarias_sivep",
+    "X:/CCD/CVE/RESPIRATORIAS/01_SRAG/4_bases/bases_diarias_sivep_apartir2024"
+    )
+##@ 1) leitura das informações dos RDatas
+lboletins <- lapply(vpaths,f_loadrepo_dt)
+names(lboletins) <- vpaths
+# analise exploratória: num de sepi por aepi e repo
+lapply(lboletins,\(li){
+    unique(li[, .(sepi, aepi)])[, .N, by = aepi]
+})
+# obs: existe sobreposição
+#
+vanos <- 2025:2026
+ldf_anos <- lapply(vanos,\(li){
+    lapply(lboletins,\(lbol){
+        filter(lbol,aepi==li)
+    }) %>%
+        rbindlist() %>%
+        group_by(aepi, sepi) %>%
+        slice_max(order_by = data, with_ties = FALSE) %>%
+        ungroup()
+})
+names(ldf_anos) <- vanos
+df_summary <- lapply(ldf_anos,select,data:sepi) %>% rbindlist()
+f_diffweeks <- \(vsepi){
+    vdiff <- base::setdiff(1:52,vsepi) %>% sort()
+    paste(vdiff,collapse = ", ")
+}
+df_summary[,
+           .(nsepi=.N,
+             min_sepi=min(sepi),
+             max_Sepi=max(sepi),
+             faltantes_sepi=f_diffweeks(sepi)),
+           by=aepi][aepi%in%2024:2026]
+```
+

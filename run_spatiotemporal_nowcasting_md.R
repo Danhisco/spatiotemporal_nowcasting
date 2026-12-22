@@ -83,6 +83,7 @@ f_ajustar <- \(vf,dfinla,distfam="nbinomial"){
     return(resultado)
 }
 g_cir <- f_mat_viz(dfdata = lcsv_prontos[[1]], sfobj = mapa_cir)
+saveRDS(g_cir,file="./artigo_nowcasting_espaco_temporal/aux_objs/g_cir.rds")
 nTime = 12
 ndelay = 11
 f_ajustar2 <- \(vpath_csvi){
@@ -111,31 +112,31 @@ f_ajustar2 <- \(vpath_csvi){
           hyper = list(prec = list(prior = "loggamma", param = c(0.001, 0.001))),
           group = idarea2, control.group = list(model = "iid")
           ) +
-        f(idarea3, model = "besag", graph = g)
+        f(idarea3, model = "besag", graph = g_cir)
     lf$md3 <- Y ~ 1 + # interação espaço temporal
         f(Time,
           model = "rw2",
           hyper = list(prec = list(prior = "loggamma", param = c(0.001, 0.001))),
           group = idarea,
-          control.group = list(model = "besag",graph = g)) +
+          control.group = list(model = "besag",graph = g_cir)) +
         f(delay,
           model = "rw1",
           hyper = list(prec = list(prior = "loggamma", param = c(0.001, 0.001))),
           group = idarea2, control.group = list(model = "iid")) +
-        f(idarea3, model = "besag", graph = g)
+        f(idarea3, model = "besag", graph = g_cir)
     lf$md4 <- Y ~ 1 + # interação espaço-temporal e espaço-atraso
         f(Time,
           model = "rw2",
           hyper = list(prec = list(prior = "loggamma", param = c(0.001, 0.001))),
           group = idarea,
-          control.group = list(model = "besag",graph = g)
+          control.group = list(model = "besag",graph = g_cir)
           ) +
         f(delay,
           model = "rw1",
           hyper = list(prec = list(prior = "loggamma", param = c(0.001, 0.001))),
           group = idarea2,
-          control.group = list(model = "besag",graph = g)) +
-        f(idarea3, model = "besag", graph = g)
+          control.group = list(model = "besag",graph = g_cir)) +
+        f(idarea3, model = "besag", graph = g_cir)
     #
     lmd <- lapply(lf,f_ajustar,dfinla=lcsvi)
     #
@@ -143,16 +144,63 @@ f_ajustar2 <- \(vpath_csvi){
         gsub("janela_preditiva_por_sepi_2025e2026","modelos_ajustados",.)
     saveRDS(lmd,file=vpath)
 }
-plan(multisession, workers = 8)
-future_lapply(names(lcsv_prontos)[3:length(lcsv_prontos)],
-              f_ajustar2,
-              future.packages = c("INLA"),
-              future.seed=TRUE,
-              future.globals = TRUE
-              )
-plan(sequential)
+#
+f_ajustar_try <- \(vpath){
+    try(f_ajustar2(vpath),silent = TRUE)
+}
 
-lcsv_prontos <- list.files(path="artigo_nowcasting_espaco_temporal/modelos_ajustados/",
-                           pattern=".rds",
+if(FALSE){
+    plan(multisession, workers = 10)
+    future_lapply(names(lcsv_prontos[!ids_csv %in% em_comum]),
+                  f_ajustar2,
+                  future.packages = c("INLA"),
+                  future.seed=TRUE,
+                  future.globals = TRUE
+                  )
+    plan(sequential)
+}
+if(FALSE){
+    lapply(names(lcsv_prontos[!ids_csv %in% em_comum]),
+           f_ajustar2)
+}
+
+
+#@---------- avaliação do trabalho feito -----------@#
+lmd_prontos <- list.files(path="artigo_nowcasting_espaco_temporal/modelos_ajustados/",
+                          pattern=".rds",
+                          recursive = TRUE,
+                          full.names = TRUE)
+lcsv_prontos <- list.files(path="artigo_nowcasting_espaco_temporal/janela_preditiva_por_sepi_2025e2026/",
+                           pattern=".csv",
                            recursive = TRUE,
                            full.names = TRUE)
+names(lcsv_prontos) <- path_file(lcsv_prontos)
+lcsv_prontos <- lapply(lcsv_prontos,read_csv2)
+
+#
+ids_rds <- path_ext_remove(path_file(lmd_prontos)) %>%
+    gsub("\\.(rds|csv)","",.)
+ids_csv <- path_ext_remove(path_file(names(lcsv_prontos))) %>%
+    gsub("\\.(rds|csv)","",.)
+
+#
+em_comum <- sort(intersect(ids_rds, ids_csv))
+em_comum
+
+#
+info_csv <- file_info(lcsv_prontos[!ids_csv %in% em_comum])
+
+#
+resumo_csv <- data.table(
+    id = path_ext_remove(path_file(info_csv$path)),
+    path = as.character(info_csv$path),
+    dir = as.character(path_dir(info_csv$path)),
+    size_bytes = as.numeric(info_csv$size),
+    size_human = as.character(info_csv$size),
+    modification_time = info_csv$modification_time
+)
+
+
+#@---- rodando o que faltou ------@#
+# lapply(names(lcsv_prontos[!ids_csv %in% em_comum]),f_ajustar2)
+# f_ajustar2(vpath_csvi = names(lcsv_prontos[!ids_csv %in% em_comum])[1])
